@@ -15,11 +15,11 @@ export function servePublicFiles () {
   return ({ params, query }: Request, res: Response, next: NextFunction) => {
     const file = params.file
 
-    if (!file.includes('/')) {
+    if (typeof file === 'string' && !file.includes('/') && !file.includes('\\')) {
       verify(file, res, next)
     } else {
       res.status(403)
-      next(new Error('File names cannot contain forward slashes!'))
+      next(new Error('File names cannot contain forward or backward slashes!'))
     }
   }
 
@@ -27,10 +27,21 @@ export function servePublicFiles () {
     if (file && (endsWithAllowlistedFileType(file) || (file === 'incident-support.kdbx'))) {
       file = security.cutOffPoisonNullByte(file)
 
+      const baseDirectory = path.resolve('ftp')
+      const safePath = path.resolve('ftp', file)
+      const relative = path.relative(baseDirectory, safePath)
+      const isInside = relative && !relative.startsWith('..') && !path.isAbsolute(relative)
+
+      if (!isInside) {
+        res.status(403)
+        next(new Error('Directory traversal is not allowed!'))
+        return
+      }
+
       challengeUtils.solveIf(challenges.directoryListingChallenge, () => { return file.toLowerCase() === 'acquisitions.md' })
       verifySuccessfulPoisonNullByteExploit(file)
 
-      res.sendFile(path.resolve('ftp/', file))
+      res.sendFile(safePath)
     } else {
       res.status(403)
       next(new Error('Only .md and .pdf files are allowed!'))
